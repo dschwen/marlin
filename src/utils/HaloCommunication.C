@@ -9,6 +9,7 @@
 
 #include "DomainAction.h"
 #include "MooseError.h"
+#include "MarlinUtils.h"
 
 #include <mpi.h>
 #include <algorithm>
@@ -201,6 +202,9 @@ exchangeGhostTensor(torch::Tensor & tensor,
     {
       std::vector<MPI_Request> reqs(2 * exchanges.size(), MPI_REQUEST_NULL);
       std::size_t idx = 0;
+      // the send buffers must be complete before a GPU-aware MPI reads them
+      if (use_gpu)
+        MooseTensor::synchronizeDevice();
       for (const auto & ex : exchanges)
         MPI_Irecv(ex.recv_buf.data_ptr(),
                   ex.recv_buf.numel(),
