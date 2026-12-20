@@ -324,13 +324,30 @@ grain ids seed the tracker. On the initial condition the tracker moves about a
 fifth of the grains to resolve the proximity conflicts the initial coloring
 leaves. Options scale the case (`--grains 5000 --nx 400 --ops 26`).
 
-`polycrystal_3d.py --grains 9600 --nx 512` writes
-`polycrystal_3d_8gpu.i` for eight GPUs (one MPI rank per GPU, assigned by the scheduler or with `--gpus N` through
-`Domain/device_names`, `mpiexec -n 8`). The tracker results do not depend on
-the number of ranks: the 256^3 case gives the same grain counts, remaps and
-events on 1 and 8 ranks. Measured memory (single precision, 24 OPs, Apple MPS):
-1.7 GB per million cells on one device, 0.8 GB + 2.0 GB per million cells of
-a rank on 8 ranks.
+`polycrystal_3d.py --grains 9600 --nx 512` writes `polycrystal_3d_512.i`
+(9600 grains, 512^3 cells), which needs more than one large GPU: one MPI rank
+per GPU, `Domain/parallel_mode=FFT_SLAB` and `Domain/gpu_aware_mpi=true`.
+Measured on NVIDIA H200 GPUs (141 GB) in single precision with 24 OPs, for 50
+time steps of 200 substeps:
+
+| Case | GPUs | Memory per GPU | Time per substep | Wall time | Grains |
+| - | - | - | - | - | - |
+| 256^3, 1200 grains | 1 | 24 GB | 0.040 s | 7 min | 1200 -> 435 |
+| 256^3, 1200 grains | 2 | 18 GB | 0.064 s | 11 min | 1200 -> 435 |
+| 512^3, 9600 grains | 2 | 134 GB | 0.45 s | 76 min | 9600 -> 3476 |
+
+All three runs finish without conflicts, spurious nucleations or a rising grain
+count, and conserve the total volume. On the initial condition the tracker
+moves about a fifth of the grains (1814 of 9600). The memory is what
+`nvidia-smi` reports and includes memory cached by the allocator; plan for
+about 2 GB per million cells of a rank.
+
+The results do not depend on the number of ranks beyond round-off: the 256^3
+case on two GPUs matches the single GPU run to 1e-6 in the integral of the
+sum of squares and ends with the same 435 grains (single precision; one extra
+single-cell split event late in the run). One GPU is faster while the case
+fits. Without GPU-aware MPI every transform copies the fields through the
+host, which made the 512^3 case 45 times slower (20 s per substep).
 
 The remap moves the order parameter buffers and their old states. History that
 a time integrator keeps of *derived* buffers (e.g. nonlinear terms in

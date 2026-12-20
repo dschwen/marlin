@@ -12,22 +12,37 @@ starting from the seed indices, and a GrainProperty attaches a random
 orientation to every grain.
 
     ./polycrystal_3d.py > polycrystal_3d.i                    # 1200 grains, 256^3, 24 OPs
-    ./polycrystal_3d.py --grains 9600 --nx 512 > polycrystal_3d_8gpu.i
+    ./polycrystal_3d.py --grains 9600 --nx 512 > polycrystal_3d_512.i
     ./polycrystal_3d.py --grains 60 --nx 64 --ops 16 --steps 5 --substeps 100 > small.i
 
     marlin-opt -i polycrystal_3d.i                            # one device
-    mpiexec -n 8 marlin-opt -i polycrystal_3d_8gpu.i          # one MPI rank per GPU
+    mpiexec -n 2 marlin-opt -i polycrystal_3d_512.i Domain/parallel_mode=FFT_SLAB Domain/gpu_aware_mpi=true
 
 Keep nx^3/grains near 14000 cells per grain (the default) when scaling; smaller
 grains need more order parameters for the same halo_width.
 
-Memory, measured in single precision on Apple MPS with 24 order parameters
-(CUDA was not measured; expect a per-process context on top):
-  one device:  1.7 GB per million cells (256^3: 29 GB)
-  8 MPI ranks: 0.8 GB + 2.0 GB per million cells of the rank (256^3: 5.1 GB per rank)
-which puts 512^3 on 8 ranks at about 35 GB per GPU. It scales with the number
-of order parameters. The inputs set single precision; double (the default on
-CUDA) needs twice the memory.
+Every rank uses the first CUDA device it sees. Either show each rank one GPU
+(e.g. set CUDA_VISIBLE_DEVICES per rank from the devices the scheduler
+assigned) or pass --gpus N, which lists cuda:0..N-1 in Domain/device_names.
+
+Measured on NVIDIA H200 GPUs (141 GB), single precision, 24 order parameters,
+50 time steps of 200 substeps, CUDA-aware OpenMPI. Memory is what nvidia-smi
+reports, which includes memory the allocator caches:
+
+  case    GPUs  memory per GPU  time per substep  wall time
+  256^3   1          24 GB          0.040 s          7 min
+  256^3   2          18 GB          0.064 s         11 min
+  512^3   2         134 GB          0.45 s          76 min
+
+Use one GPU while the case fits: 256^3 is slower on two. Per rank, plan for
+about 2 GB per million cells with 24 order parameters; it scales with their
+number. The inputs set single precision; double (the default on CUDA) needs
+twice the memory.
+
+With more than one rank set Domain/gpu_aware_mpi=true if the MPI library is
+CUDA-aware. Without it every transform copies the fields through the host,
+which made the 512^3 case 45 times slower (20 s per substep, GPUs mostly
+idle, on 2 as well as on 4 GPUs).
 """
 import argparse
 import math
